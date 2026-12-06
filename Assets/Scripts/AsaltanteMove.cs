@@ -16,7 +16,7 @@ public class EnemigoIAAvanzado : MonoBehaviour
     [Header("Patrullaje")]
     public List<Transform> puntosPatrulla;
     public float tiempoEsperaEnPunto = 2f;
-    public float velocidadPatrulla = 2f;      // <--- FALTA ESTA
+    public float velocidadPatrulla = 2f;
     public float velocidadPersecucion = 5.5f;
     private int indicePuntoActual = 0;
     private float temporizadorEspera = 0f;
@@ -25,28 +25,34 @@ public class EnemigoIAAvanzado : MonoBehaviour
     public float distanciaAtaque = 2f;
     private bool yaAtaco = false;
 
+    [Header("Reacción al Policía")]
+    private bool encañonadoPorPolicia = false;
+    private float temporizadorEncañonado = 0f;
+    public float tiempoHuidaPolicia = 4f; // Tiempo que pasa huyendo antes de volver a patrullar
+
     [Header("Audio del Enemigo")]
     public AudioSource audioSource;
-    public AudioClip sonidoPasosPatrulla;    // Audio suave de caminata
-    public AudioClip sonidoPasosPersecucion; // Audio pesado de carrera
-    public AudioClip sonidoGritoAlerta; // <--- Sonido al detectar al jugador
+    public AudioClip sonidoPasosPatrulla;
+    public AudioClip sonidoPasosPersecucion;
+    public AudioClip sonidoGritoAlerta;
     public AudioClip sonidoAtaque;
 
     private NavMeshAgent agente;
     private Animator animator;
-    private bool yaGrito = false; // Control para no repetir el grito en bucle
+    private bool yaGrito = false;
 
     void Start()
     {
         agente = GetComponent<NavMeshAgent>();
         animator = GetComponent<Animator>();
+        encañonadoPorPolicia = false; // Resetear explícitamente al iniciar
+        temporizadorEncañonado = 0f;
 
         if (audioSource == null)
         {
             audioSource = GetComponent<AudioSource>();
         }
 
-        // Iniciar patrullaje al arrancar si hay puntos asignados
         IrAlSiguientePuntoPatrulla();
     }
 
@@ -54,36 +60,72 @@ public class EnemigoIAAvanzado : MonoBehaviour
     {
         if (jugador == null) return;
 
-        float distanciaAlJugador = Vector3.Distance(transform.position, jugador.position);
-
-        if (distanciaAlJugador <= distanciaAtaque)
+        // Prioridad 1: Si lo encañonan, huye al siguiente punto de patrulla alejado
+        if (encañonadoPorPolicia)
         {
-            AtacarJugador();
-        }
-        else if (ViendoAlJugador(distanciaAlJugador))
-        {
-            PerseguirJugador();
+            temporizadorEncañonado += Time.deltaTime;
+            if (temporizadorEncañonado >= tiempoHuidaPolicia)
+            {
+                encañonadoPorPolicia = false;
+                temporizadorEncañonado = 0f;
+            }
+            // En estado de encañonado sigue patrullando o alejándose sin atacar al jugador
         }
         else
         {
-            Patrullar();
+            float distanciaAlJugador = Vector3.Distance(transform.position, jugador.position);
+
+            if (distanciaAlJugador <= distanciaAtaque)
+            {
+                AtacarJugador();
+            }
+            else if (ViendoAlJugador(distanciaAlJugador))
+            {
+                PerseguirJugador();
+            }
+            else
+            {
+                Patrullar();
+            }
         }
 
-        // Actualizar animación según la velocidad real del NavMeshAgent
         if (animator != null && animator.runtimeAnimatorController != null)
         {
             animator.SetFloat("Velocidad", agente.velocity.magnitude);
         }
 
-        // Control del sonido de pasos según movimiento
         GestionarSonidoPasos();
+    }
+
+    // Método que activa el Policía cuando le apunta
+    public void SerEncañonadoPorPolicia(Vector3 posicionPolicia)
+    {
+        if (!encañonadoPorPolicia)
+        {
+            encañonadoPorPolicia = true;
+            temporizadorEncañonado = 0f;
+            yaGrito = false; // Cancela grito de persecución
+
+            // Cambiar inmediatamente al punto de patrulla más distante
+            CambiarDePuntoDePatrulla();
+        }
+    }
+
+    void CambiarDePuntoDePatrulla()
+    {
+        if (puntosPatrulla == null || puntosPatrulla.Count == 0) return;
+
+        // Salta al siguiente punto de patrulla de los 3 que tiene asignados
+        indicePuntoActual = (indicePuntoActual + 1) % puntosPatrulla.Count;
+        agente.speed = velocidadPersecucion; // Huye rápido al nuevo punto
+        agente.isStopped = false;
+        agente.SetDestination(puntosPatrulla[indicePuntoActual].position);
     }
 
     void Patrullar()
     {
         if (yaGrito) yaGrito = false;
 
-        // Ajustar velocidad del NavMeshAgent a modo caminata
         agente.speed = velocidadPatrulla;
         agente.isStopped = false;
 
@@ -113,7 +155,7 @@ public class EnemigoIAAvanzado : MonoBehaviour
         if (agente.isOnNavMesh)
         {
             agente.isStopped = false;
-            agente.speed = velocidadPersecucion; // Aumentar velocidad al perseguir
+            agente.speed = velocidadPersecucion;
             agente.SetDestination(jugador.position);
         }
 
@@ -135,16 +177,14 @@ public class EnemigoIAAvanzado : MonoBehaviour
 
         if (estaEnMovimiento)
         {
-            // Determinar qué clip le corresponde según el estado de alerta
-            AudioClip clipDeseado = yaGrito ? sonidoPasosPersecucion : sonidoPasosPatrulla;
+            AudioClip clipDeseado = (yaGrito || encañonadoPorPolicia) ? sonidoPasosPersecucion : sonidoPasosPatrulla;
 
             if (clipDeseado != null)
             {
-                // Si cambió de estado (de patrulla a persecución) o no estaba sonando nada
                 if (!audioSource.isPlaying || audioSource.clip != clipDeseado)
                 {
                     audioSource.clip = clipDeseado;
-                    audioSource.volume = yaGrito ? 0.8f : 0.4f;
+                    audioSource.volume = (yaGrito || encañonadoPorPolicia) ? 0.8f : 0.4f;
                     audioSource.loop = true;
                     audioSource.Play();
                 }
@@ -152,7 +192,6 @@ public class EnemigoIAAvanzado : MonoBehaviour
         }
         else
         {
-            // Detener sonido si se detiene en un punto de patrulla
             if (audioSource.isPlaying && (audioSource.clip == sonidoPasosPatrulla || audioSource.clip == sonidoPasosPersecucion))
             {
                 audioSource.Stop();
@@ -164,15 +203,22 @@ public class EnemigoIAAvanzado : MonoBehaviour
     {
         if (distancia > rangoDeteccion) return false;
 
-        Vector3 direccionHaciaJugador = (jugador.position - transform.position).normalized;
+        // 1. Tomar la posición real a la altura del pecho/cabeza del jugador (incluso si está agachado)
+        Vector3 origenRaycast = transform.position + Vector3.up * 1.5f;
+        Vector3 objetivoJugador = jugador.position + Vector3.up * 1.0f; 
+
+        Vector3 direccionHaciaJugador = (objetivoJugador - origenRaycast).normalized;
         float angulo = Vector3.Angle(transform.forward, direccionHaciaJugador);
 
         if (angulo < anguloVision / 2f)
         {
             RaycastHit hit;
-            if (Physics.Raycast(transform.position + Vector3.up, direccionHaciaJugador, out hit, rangoDeteccion))
+
+            // 2. Usar capaObstaculos para que el Raycast NO se bloquee con triggers o zonas invisibles
+            if (Physics.Raycast(origenRaycast, direccionHaciaJugador, out hit, rangoDeteccion))
             {
-                if (hit.transform.CompareTag("Player"))
+                // 3. Comprobar si golpeó al Jugador o a cualquiera de sus objetos hijos (Cámara, Body, etc.)
+                if (hit.transform.CompareTag("Player") || hit.transform.root == jugador.root || hit.transform == jugador)
                 {
                     return true;
                 }
