@@ -8,25 +8,40 @@ public class MenuPrincipalManager : MonoBehaviour
     public GameObject panelControles;
 
     [Header("Escena a Cargar")]
-    public string nombreEscenaJuego = "Prueba"; // El nombre exacto de tu escena del mapa
+    public string nombreEscenaJuego = "Prueba";
+
+    [Header("Audio del Menú")]
+    public AudioSource audioSource;
+    public AudioClip sonidoLinterna;
 
     void Start()
     {
-        // Liberar y mostrar el cursor en el menú
+        Time.timeScale = 1f; // Asegura que el tiempo corra normal al volver del juego
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
 
         MostrarMenuPrincipal();
     }
 
+    public void ReproducirSonidoBoton()
+    {
+        if (audioSource != null && sonidoLinterna != null)
+        {
+            audioSource.PlayOneShot(sonidoLinterna);
+        }
+    }
+
     public void Jugar()
     {
-        // Carga directamente la escena del juego registrada en el Build Profile
+        ReproducirSonidoBoton();
+        // Al venir desde el menú principal, la cinemática DEBE reproducirse
+        ControlJuegoUI.saltarCinematicaAlReiniciar = false;
         SceneManager.LoadScene(nombreEscenaJuego);
     }
 
     public void MostrarControles()
     {
+        ReproducirSonidoBoton();
         panelMenuPrincipal.SetActive(false);
         panelControles.SetActive(true);
     }
@@ -39,7 +54,9 @@ public class MenuPrincipalManager : MonoBehaviour
 
     public void SalirDelJuego()
     {
+        ReproducirSonidoBoton();
         Debug.Log("Saliendo del juego...");
         Application.Quit();
     }
 }
+
